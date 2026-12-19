@@ -10,8 +10,12 @@ configuration.
 Auto-estimates a GitHub issue on the Fibonacci scale (1/2/3/5/8/13) using
 Claude Haiku (via Claude Code on the Claude subscription), writes the value into a GitHub Projects v2 "Estimate" field,
 and posts a one-line justification comment. Triggers: issue opened, an
-`estimate` label added, an issue comment containing `/estimate`, or manual
-dispatch with an issue number.
+`estimate` label added, an issue comment that starts with `/estimate`, or
+manual dispatch with an issue number. A comment that only mentions
+`/estimate` (say, a path like `scripts/estimate-alert.cjs`) and any comment
+on a pull request start no run: each run is a paid Claude call.
+`scripts/estimate-trigger.test.cjs` evaluates the job's condition
+(`node --test scripts/estimate-trigger.test.cjs`).
 
 Ported from `proverbed/tradekeys.co`'s original (non-reusable) version.
 
@@ -74,6 +78,23 @@ Ported from `proverbed/tradekeys.co`'s original (non-reusable) version.
 3. Make sure the target Projects v2 board has a field literally named
    `Estimate` (any type — `SINGLE_SELECT` with numeric-string options, or
    `NUMBER`, are both handled).
+
+4. Optional: skip the issues your repo opens automatically (deploy alerts and
+   the like). The shared job estimates every new issue, because it cannot
+   know any caller's labels, so excluding them is the caller's job. Add an
+   `if:` to the caller's `estimate` job. The shared job's own `if:` still
+   applies after it, so the caller's only has to say what it skips:
+
+   ```yaml
+   jobs:
+     estimate:
+       # A dispatch or the `estimate` label still runs on any issue.
+       if: |
+         github.event_name == 'workflow_dispatch' ||
+         (github.event_name == 'issues' && github.event.action == 'labeled') ||
+         !contains(github.event.issue.labels.*.name, 'deploy-failure')
+       uses: proverbed/gh-workflows/.github/workflows/estimate-story-points.yml@main
+   ```
 
 That's the whole per-repo footprint — the ~330 lines of actual prompt/schema/
 Projects-field-resolution logic exist only in this repo, at

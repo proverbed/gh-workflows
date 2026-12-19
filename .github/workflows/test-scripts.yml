@@ -1,0 +1,27 @@
+name: Test scripts
+
+# Runs the repo's Node tests (scripts/*.test.cjs) on every PR and push to main.
+# The repo has no package.json, so they use Node's built-in runner and need no
+# install step. scripts/estimate-trigger.test.cjs evaluates the shared
+# estimator's job `if:`, the condition that decides whether a paid Claude call
+# happens at all (#6). This repo is public, so these hosted minutes are free.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The tests only read the checkout. Pinned here so a change to the repo's
+# default token permissions cannot widen what PR code runs with.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/*.test.cjs
