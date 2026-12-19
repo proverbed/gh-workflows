@@ -6,7 +6,9 @@
 // such as `scripts/estimate-alert.cjs`, or any comment on a pull request, started
 // a run. The condition is not compared as a string (a wrong expression passes a
 // string compare the moment the expected literal is updated with it): it is
-// parsed and evaluated, so mutating any clause turns a case below red.
+// parsed and evaluated, so mutating any clause turns a case below red. The
+// README's example caller `if:` for skipping alert issues is evaluated the same
+// way, combined with the job's own, since callers copy it.
 'use strict';
 
 const { describe, it } = require('node:test');
@@ -130,20 +132,41 @@ function evaluateExpression(expr, context) {
 
 // The `estimate` job's `if: |` block, comments stripped and whitespace folded.
 // Scoped to that job so a step-level `if:` further down is never read instead.
-function readCondition() {
-  const config = fs
-    .readFileSync(WORKFLOW, 'utf8')
+function conditionOf(yamlText, source) {
+  const config = yamlText
     .split('\n')
     .filter((line) => !line.trim().startsWith('#'))
     .join('\n');
   const job = /^jobs:\n {2}estimate:\n((?: {4}.*\n|\n)+)/m.exec(config);
-  if (!job) throw new Error('no `estimate` job found in estimate-story-points.yml');
+  if (!job) throw new Error(`no \`estimate\` job found in ${source}`);
   const ifBlock = /^ {4}if: \|\n((?: {6}.*\n)+)/m.exec(job[1]);
-  if (!ifBlock) throw new Error('the `estimate` job has no `if: |` block');
+  if (!ifBlock) throw new Error(`the \`estimate\` job in ${source} has no \`if: |\` block`);
   return ifBlock[1].replace(/\s+/g, ' ').trim();
 }
 
+const readCondition = () => conditionOf(fs.readFileSync(WORKFLOW, 'utf8'), 'estimate-story-points.yml');
+
+// The README's example caller `if:` for skipping alert issues: the one fenced
+// yaml block whose `estimate` job both has an `if: |` and calls this workflow.
+// It sits inside a list item, so its fence indent is stripped first.
+function readReadmeCallerCondition() {
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  const callers = [...readme.matchAll(/^( *)```yaml\n([\s\S]*?)^\1```$/gm)]
+    .map(([, indent, body]) => body
+      .split('\n')
+      .map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line))
+      .join('\n'))
+    .filter((body) => /^ {4}if: \|$/m.test(body)
+      && body.includes('uses: proverbed/gh-workflows/.github/workflows/estimate-story-points.yml'));
+  if (callers.length !== 1) throw new Error(`expected one README caller example with an \`if:\`, found ${callers.length}`);
+  return conditionOf(callers[0], 'the README caller example');
+}
+
 const run = (github) => evaluateExpression(readCondition(), { github });
+// A caller job's `if:` is evaluated first; only when it passes does the called
+// workflow's own job `if:` get a say, against the same `github` context.
+const runViaReadmeCaller = (github) =>
+  evaluateExpression(readReadmeCallerCondition(), { github }) && run(github);
 const issues = (event) => ({ event_name: 'issues', event });
 const comment = (body, issue = {}) => ({ event_name: 'issue_comment', event: { action: 'created', comment: { body }, issue } });
 const ON_A_PR = { pull_request: { url: 'https://api.github.com/repos/o/r/pulls/1' } };
@@ -219,5 +242,33 @@ describe('estimate job `if:` (#6)', () => {
     ['deploy-failure', 'estimate-failure', 'runner-offline', 'bug'].forEach((name) => {
       assert.equal(run(issues({ action: 'opened', issue: { labels: [{ name }] } })), true, `opened with ${name}`);
     });
+  });
+});
+
+describe('README caller example that skips alert issues', () => {
+  // The README tells every caller to copy this `if:`, and says the shared job's
+  // own `if:` still applies after it. Both halves are evaluated here together.
+  const ALERT = { labels: [{ name: 'deploy-failure' }] };
+  const PLAIN = { labels: [{ name: 'bug' }] };
+
+  it('skips an alert issue when it opens and on a `/estimate` comment', () => {
+    assert.equal(runViaReadmeCaller(issues({ action: 'opened', issue: ALERT })), false);
+    assert.equal(runViaReadmeCaller(issues({ action: 'opened', issue: { labels: [{ name: 'Deploy-Failure' }] } })), false);
+    assert.equal(runViaReadmeCaller(comment('/estimate', ALERT)), false);
+  });
+
+  it('still runs a dispatch, and the `estimate` label on an alert issue', () => {
+    assert.equal(runViaReadmeCaller({ event_name: 'workflow_dispatch', event: { inputs: { issue_number: '7' } } }), true);
+    assert.equal(runViaReadmeCaller(issues({ action: 'labeled', label: { name: 'estimate' }, issue: ALERT })), true);
+  });
+
+  it('leaves every other issue to the shared job', () => {
+    assert.equal(runViaReadmeCaller(issues({ action: 'opened', issue: PLAIN })), true);
+    assert.equal(runViaReadmeCaller(issues({ action: 'opened', issue: { labels: [] } })), true);
+    assert.equal(runViaReadmeCaller(comment('/estimate', PLAIN)), true);
+    // The caller lets these through; the shared job's own `if:` stops them.
+    assert.equal(runViaReadmeCaller(issues({ action: 'labeled', label: { name: 'bug' }, issue: PLAIN })), false);
+    assert.equal(runViaReadmeCaller(comment('/estimate', { ...PLAIN, ...ON_A_PR })), false);
+    assert.equal(runViaReadmeCaller(comment('Fixed in `scripts/estimate-alert.cjs`.', PLAIN)), false);
   });
 });

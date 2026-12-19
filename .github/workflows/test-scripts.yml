@@ -11,6 +11,11 @@ on:
   push:
     branches: [main]
 
+# The tests only read the checkout. Pinned here so a change to the repo's
+# default token permissions cannot widen what PR code runs with.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
