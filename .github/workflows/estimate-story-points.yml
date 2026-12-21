@@ -61,6 +61,8 @@ jobs:
     # - A comment must START with `/estimate`. `contains` matched any comment
     #   naming a path such as `scripts/estimate-alert.cjs`.
     # - Not on a pull request: `issue_comment` fires for PR comments too.
+    # - Only a new comment: a caller that subscribes to `issue_comment` without
+    #   `types: [created]` also gets edited and deleted events (#8).
     # Skipping a caller's automatic alert issues is left to the caller's own
     # `if:` (see README): those labels are each caller's own vocabulary.
     # scripts/estimate-trigger.test.cjs evaluates this condition.
@@ -68,7 +70,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.action == 'opened') ||
       (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'estimate') ||
-      (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/estimate') && !github.event.issue.pull_request)
+      (github.event_name == 'issue_comment' && github.event.action == 'created' && startsWith(github.event.comment.body, '/estimate') && !github.event.issue.pull_request)
     runs-on: ${{ inputs.runs_on }}
     permissions:
       issues: write
