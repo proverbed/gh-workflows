@@ -168,7 +168,7 @@ const run = (github) => evaluateExpression(readCondition(), { github });
 const runViaReadmeCaller = (github) =>
   evaluateExpression(readReadmeCallerCondition(), { github }) && run(github);
 const issues = (event) => ({ event_name: 'issues', event });
-const comment = (body, issue = {}) => ({ event_name: 'issue_comment', event: { action: 'created', comment: { body }, issue } });
+const comment = (body, issue = {}, action = 'created') => ({ event_name: 'issue_comment', event: { action, comment: { body }, issue } });
 const ON_A_PR = { pull_request: { url: 'https://api.github.com/repos/o/r/pulls/1' } };
 
 describe('evaluator', () => {
@@ -232,6 +232,15 @@ describe('estimate job `if:` (#6)', () => {
 
   it('a `/estimate` comment on a pull request starts no run', () => {
     assert.equal(run(comment('/estimate', ON_A_PR)), false);
+  });
+
+  it('only a new `/estimate` comment runs: editing or deleting one starts no run (#8)', () => {
+    // A caller that subscribes to `issue_comment` without `types: [created]`
+    // also receives edited and deleted events; each would be a paid call.
+    assert.equal(run(comment('/estimate', {}, 'created')), true);
+    ['edited', 'deleted'].forEach((action) => {
+      assert.equal(run(comment('/estimate', {}, action)), false, action);
+    });
   });
 
   it('leaves label exclusions to the caller: a new issue runs whatever its labels', () => {

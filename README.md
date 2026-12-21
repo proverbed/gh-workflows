@@ -10,10 +10,11 @@ configuration.
 Auto-estimates a GitHub issue on the Fibonacci scale (1/2/3/5/8/13) using
 Claude Haiku (via Claude Code on the Claude subscription), writes the value into a GitHub Projects v2 "Estimate" field,
 and posts a one-line justification comment. Triggers: issue opened, an
-`estimate` label added, an issue comment that starts with `/estimate`, or
+`estimate` label added, a new issue comment that starts with `/estimate`, or
 manual dispatch with an issue number. A comment that only mentions
-`/estimate` (say, a path like `scripts/estimate-alert.cjs`) and any comment
-on a pull request start no run: each run is a paid Claude call.
+`/estimate` (say, a path like `scripts/estimate-alert.cjs`), any comment on
+a pull request, and editing or deleting a `/estimate` comment start no run:
+each run is a paid Claude call.
 `scripts/estimate-trigger.test.cjs` evaluates the job's condition
 (`node --test scripts/estimate-trigger.test.cjs`).
 
